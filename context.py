@@ -1,8 +1,10 @@
 import pandas as pd
 from openai import OpenAI
+from dotenv import load_dotenv
 
-# Module-level constants
-REFERENCE_DATA_PATH = "reference_data.csv"
+
+REFERENCE_DATA_PATH = "./data/materials.csv"
+load_dotenv(override=True)
 
 # Module-level client
 client = OpenAI()
@@ -23,3 +25,7 @@ def add_embeddings(df: pd.DataFrame) -> pd.DataFrame:
 
     return df
 
+
+data = load_reference_data(REFERENCE_DATA_PATH)
+data = add_embeddings(data)
+print(data.head())
