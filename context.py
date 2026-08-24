@@ -26,6 +26,5 @@ def add_embeddings(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
-data = load_reference_data(REFERENCE_DATA_PATH)
-data = add_embeddings(data)
-print(data.head())
+raw_data = load_reference_data(REFERENCE_DATA_PATH)
+REFERENCE_DATA = add_embeddings(raw_data)
