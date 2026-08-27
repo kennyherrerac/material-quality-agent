@@ -3,6 +3,7 @@ from sklearn.metrics.pairwise import cosine_similarity
 import numpy as np
 from context import REFERENCE_DATA, client
 
+
 def find_potential_duplicates(description: str, threshold: float = 0.85) -> list[dict]:
     response = client.embeddings.create(
         model="text-embedding-3-small",
