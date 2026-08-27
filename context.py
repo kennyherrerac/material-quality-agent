@@ -43,17 +43,6 @@ For the clean version, apply this naming convention:
 [Product Name] [Descriptor] [Key Specs]
 Keep it concise, correct typos, and standardize abbreviations consistently.
 
-Respond ONLY with a JSON object in this exact format, no extra text:
-{
-  "issues": [
-    {"type": "typo" | "abbreviation" | "duplicate", "detail": "short description of the issue"}
-  ],
-  "potential_duplicates": [
-    {"material_id": "...", "description": "...", "similarity": 0.0}
-  ],
-  "clean_version": "suggested cleaned-up description"
-}
-
 If no issues are found, return an empty "issues" list. If no duplicates are found, return an empty "potential_duplicates" list.
 """
 
