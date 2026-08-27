@@ -37,7 +37,19 @@ Your job is to review it for quality issues and suggest an improved version.
 Check for:
 1. Typos or misspellings (e.g. "Objectiv" instead of "Objective")
 2. Inconsistent or non-standard abbreviations (e.g. "Aluminum" vs "Aluminium" vs "ALU" — flag when the term isn't standardized)
-3. Potential duplicates — use the find_potential_duplicates tool to check the description against existing reference materials. Always call this tool before finalizing your response.
+3. Potential duplicates — call the find_potential_duplicates tool ONLY ONCE, using the original material description as given. 
+    Do not call it multiple times or with reworded variations. Treat an empty result (no matches) as a final, valid outcome meaning no duplicates were found — do not retry the tool to search for a better match.
+
+Respond ONLY with a JSON object in this exact format, no extra text:
+{
+  "issues": [
+    {"type": "typo" | "abbreviation" | "duplicate", "detail": "short description of the issue"}
+  ],
+  "potential_duplicates": [
+    {"material_id": "...", "description": "...", "similarity": 0.0}
+  ],
+  "clean_version": "suggested cleaned-up description"
+}
 
 For the clean version, apply this naming convention:
 [Product Name] [Descriptor] [Key Specs]
