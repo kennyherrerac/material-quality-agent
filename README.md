@@ -1,136 +1,118 @@
 # Material Description Quality Agent
 
-An agent that reviews SAP material master descriptions (the kind of short, abbreviation-heavy text found in the `MAKTX` field) for quality issues. Upload a CSV of descriptions, get back a CSV with flagged typos, inconsistent abbreviations, potential duplicates, and a suggested clean version for each row.
+An AI agent that reviews SAP material master descriptions (MAKTX-style text) for typos, inconsistent abbreviations, and potential duplicates, and suggests a cleaned-up version — via a simple CSV-in, CSV-out Gradio interface.
+
+---
 
 ## What it does
 
-1. You upload a CSV containing a `material_description` column.
-2. For each row, the agent:
-   - Checks the text for typos and non-standardized abbreviations (e.g. "Aluminum" vs "Aluminium" vs "ALU").
-   - Checks whether the description is a likely duplicate of an existing material, using embedding similarity against a reference dataset.
-   - Suggests a cleaned-up version of the description following the naming convention `[Product Name] [Descriptor] [Key Specs]`.
-3. You get back a CSV with one row per input description, containing the issues found, any potential duplicate matches, and the suggested clean version.
+You upload a CSV of material descriptions. For each row, the agent:
+
+1. Checks the description for typos and non-standardized abbreviations
+2. Calls a tool to search existing SAP material master data for semantically similar descriptions (using OpenAI embeddings + cosine similarity)
+3. Proposes a cleaned-up, standardized description
+4. Returns all of this as structured data, which gets flattened into a results CSV you can download
+
+---
+
+## Step-by-step flow
+
+```mermaid
+flowchart TD
+    A[User uploads CSV via Gradio] --> B[process_csv reads each row]
+    B --> C[review_description called per row]
+    C --> D[Agent receives material_description + SYSTEM_PROMPT]
+    D --> E{Agent decides:<br/>call the duplicate tool?}
+    E -->|yes| F[find_potential_duplicates tool]
+    F --> G[Embed description via OpenAI]
+    G --> H[Cosine similarity vs REFERENCE_DATA]
+    H --> I[Return matches above threshold]
+    I --> D
+    E -->|done| J[Agent returns final JSON:<br/>issues, potential_duplicates, clean_version]
+    J --> K[Flattened into a results row]
+    K --> L{More rows?}
+    L -->|yes| B
+    L -->|no| M[Save review_results.csv]
+    M --> N[User downloads results via Gradio]
+```
+
+---
+
+## Sequence of one row's review
+
+This is the turn-by-turn exchange between the app, the agent runtime, the LLM, and the tool for a single material description:
+
+```mermaid
+sequenceDiagram
+    participant U as User (CSV row)
+    participant App as app.py
+    participant Runner as Agents SDK Runner
+    participant LLM as gpt-4o-mini
+    participant Tool as find_potential_duplicates
+
+    U->>App: "Objectiv Lens ALU 50mm"
+    App->>Runner: Runner.run_sync(agent, description)
+    Runner->>LLM: instructions + input
+    LLM-->>Runner: requests tool call
+    Runner->>Tool: find_potential_duplicates(description, threshold)
+    Tool->>Tool: embed description, compare to REFERENCE_DATA
+    Tool-->>Runner: matches (or "No potential duplicates found.")
+    Runner->>LLM: tool result appended to context
+    LLM-->>Runner: final JSON (issues, duplicates, clean_version)
+    Runner-->>App: result.final_output
+    App->>App: json.loads() + flatten into results row
+```
+
+---
 
 ## Project structure
 
 ```
 material_quality_agent/
-├── app.py              # Orchestration: single-item review, batch processing, Gradio UI
-├── context.py           # Setup: OpenAI client, system prompt, reference data + embeddings
-├── tools.py             # The one real tool: find_potential_duplicates + its schema
-├── data/
-│   └── materials.csv    # Reference dataset the duplicate check compares against
-├── requirements.txt
-└── .env                 # OPENAI_API_KEY (not committed)
+├── app.py          # Gradio UI, CSV processing, Agent + Runner wiring
+├── context.py      # Reference data loading, embeddings, SYSTEM_PROMPT
+├── tools.py        # find_potential_duplicates tool (embedding similarity search)
+└── data/
+    └── materials.csv   # Existing SAP material master reference data
 ```
 
-## Module by module
+**context.py** loads the reference CSV once at startup and pre-computes an embedding for every existing material description, so duplicate checks at query time only need to embed the *new* description and compare it against this cached matrix.
 
-### `context.py` — setup and state
+**tools.py** defines the one tool the agent can call: given a new description, it embeds it and returns any existing materials above a similarity threshold (default 0.85).
 
-This module holds everything that needs to exist *before* any request is handled:
+**app.py** defines the `Agent` (instructions + tools + model), runs it once per CSV row via the `Runner`, parses the JSON response, and wires the whole thing into a Gradio file-upload/download interface.
 
-- **`client`** — the OpenAI client instance, shared by every function that needs to call the API.
-- **`SYSTEM_PROMPT`** — the instructions given to the model on every call: what to check for, that it must use the duplicate-check tool, and the exact JSON shape it must respond with.
-- **`load_reference_data()`** — reads `data/materials.csv` into a DataFrame.
-- **`add_embeddings()`** — takes that DataFrame and adds an `embeddings` column, one vector per material description, computed with a single batched call to OpenAI's embeddings API.
-- **`REFERENCE_DATA`** — the result of running the two functions above once, at import time (`REFERENCE_DATA = add_embeddings(load_reference_data(...))`). Because this runs when the module is first imported, the reference embeddings are computed **once at startup**, not on every request.
+---
 
-### `tools.py` — the agent's one real capability
+## Manual tool-calling vs. OpenAI Agents SDK
 
-This is the only module that defines a *tool* the LLM can call. Everything else the agent does (spotting typos, judging abbreviations, drafting a clean version) is handled by the LLM's own language understanding, guided by the system prompt — no code needed for that part. Duplicate detection is different: it requires real computation against real data, which an LLM can't do on its own, so it needs an actual Python function.
+The project was originally built by hand-rolling the OpenAI chat completions tool-calling loop, then migrated to the OpenAI Agents SDK. Both versions produce the same result; the SDK version replaces manual bookkeeping with framework-managed equivalents.
 
-**`find_potential_duplicates(description, threshold=0.7)`**
-1. Embeds the input description (one API call).
-2. Stacks the reference embeddings into a 2D array and computes cosine similarity between the new embedding and every reference embedding.
-3. Returns every reference material scoring above `threshold`, with its `material_id`, `description`, and similarity score.
+| Concern | Original (manual, `main`) | Current (Agents SDK) |
+|---|---|---|
+| Tool schema | Hand-written JSON schema dict passed via `tools=[...]` | `@function_tool` decorator generates the schema from the function's type hints + docstring |
+| Conversation state | Manually built `messages = [{"role": "system", ...}, {"role": "user", ...}]` list | `SYSTEM_PROMPT` passed once as `instructions=` on the `Agent`; per-call input handled by `Runner` |
+| Tool-call loop | Manual: check `response.choices[0].message.tool_calls`, `json.loads()` the arguments, call the function, append a `{"role": "tool", ...}` message, call the API again | `Runner.run_sync(agent, input)` — the SDK detects tool calls, invokes them, feeds results back, and loops until a final answer, internally |
+| Dispatching to the right function | Manual `if`/`match` on `tool_call.function.name`, or a lookup dict | Automatic — the SDK matches the model's tool call to the decorated function by name |
+| API client | `client.chat.completions.create(...)` called explicitly, twice (once before tools, once after) | Abstracted away — `Runner` manages the underlying calls |
+| Safety against runaway loops | None built in — an infinite tool-call loop would run until you killed the process or hit a rate limit | `max_turns` parameter on `Runner.run_sync` caps the number of turns and raises `MaxTurnsExceeded` |
+| Debugging / observability | `print()` statements only | Same, plus optional built-in `trace()` — runs get logged to the OpenAI dashboard for a full turn-by-turn view |
+| Output format | Prompt-engineered ("Respond ONLY with a JSON object...") + manual `json.loads()` | Same in this project (no `output_type`/Pydantic used) — the SDK also supports enforced structured output via `output_type` if you want the schema validated instead of prompted |
 
-**The tool schema** — a separate block in the same file, describing the function to the LLM in the format the OpenAI API expects:
+**Net effect:** the SDK version is meaningfully shorter — the entire manual request/response/tool-dispatch loop in `app.py` collapses into a two-line function (`Runner.run_sync` + `json.loads`). The trade-off is one extra dependency (`agents`) and slightly less visibility into the raw API calls unless you turn on debug logging.
 
-```python
-tools = [
-    {
-        "type": "function",
-        "function": {
-            "name": "find_potential_duplicates",
-            "description": "...",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "description": {"type": "string", "description": "..."}
-                },
-                "required": ["description"]
-            }
-        }
-    }
-]
-```
+---
 
-This schema is passed to the API alongside the conversation (`tools=tools`) so the model knows the tool exists, when to use it, and what argument to send. The `description` fields here are instructions **aimed at the model** — separate from the system prompt, because tool selection and argument construction are distinct decisions the model makes using this schema specifically, not the system prompt text.
+## Known gotcha worth documenting
 
-### `app.py` — orchestration and interface
+Tool return values must be serializable to something the model can meaningfully read. Returning an empty Python list (`[]`) from the tool for a "no duplicates found" case caused the agent to interpret the result as inconclusive and retry the tool call indefinitely (hitting `max_turns`) instead of treating it as a valid final answer. The fix: always return an explicit, non-empty result — a plain string like `"No potential duplicates found."` when there are no matches, and a JSON string of the matches otherwise.
 
-**`review_description(user_input)`** — the core tool-calling loop, run once per material description:
+---
 
-1. Sends the system prompt and the description to the model, along with the available `tools`.
-2. If the model's response includes `tool_calls`, the model wants data before it can answer. For each tool call:
-   - The arguments (sent as a JSON string) are parsed into a Python dict.
-   - `find_potential_duplicates` is actually executed with those arguments.
-   - The result is added back into the conversation as a `"role": "tool"` message, linked to the original call via `tool_call_id`.
-3. Once every tool result is in the conversation, the model is called a **second time** so it can read the results and produce its real, final answer.
-4. The final response — plain JSON text, per the system prompt — is parsed into a Python dict and returned.
-
-This means a single description can cost up to three API calls: one to decide whether a tool is needed, one embeddings call inside the tool, and one to generate the final structured response.
-
-**`process_csv(input_csv_path)`** — runs `review_description` once per row of the uploaded CSV, flattens each result (issues and duplicates, both lists, get joined into single readable strings since spreadsheets can't hold nested data), and returns everything as one results DataFrame.
-
-**`save_results_to_csv(results_df, output_path)`** — writes that DataFrame to a `.csv` file.
-
-**`handle_upload(uploaded_file)`** — the Gradio callback: takes the uploaded file, runs it through `process_csv` and `save_results_to_csv`, and returns the output path for Gradio to offer as a download.
-
-**`demo`** — the Gradio `Interface` itself: a file upload in, a file download out.
-
-## How a tool call actually flows
-
-```
-User uploads CSV
-    ↓
-process_csv() loops through each row
-    ↓
-review_description() — model call #1
-    ↓ (model requests find_potential_duplicates)
-find_potential_duplicates() — embeds description, compares to REFERENCE_DATA
-    ↓ (result fed back into the conversation)
-review_description() — model call #2, reads the tool result, returns final JSON
-    ↓
-process_csv() flattens the result into a row
-    ↓
-save_results_to_csv() writes the full results CSV
-```
-
-The reference data and its embeddings are the only thing *not* recomputed on every call — they're loaded once at startup in `context.py` and reused for every duplicate check in the batch.
-
-## Setup
+## Running it
 
 ```bash
-pip install -r requirements.txt
+uv run app.py
 ```
 
-Create a `.env` file:
-```
-OPENAI_API_KEY=sk-proj-your-key-here
-```
-
-Run it:
-```bash
-python app.py
-```
-
-This launches a local Gradio interface. Upload a CSV with a `material_description` column and download the reviewed results.
-
-## Known limitations
-
-- **No error handling on malformed model output** — if the model ever returns JSON that doesn't match the expected shape, `process_csv` will raise an exception partway through a batch rather than skipping that row.
-- **Synchronous, one row at a time** — fine for small test files, slow for large batches, since each row costs 2-3 sequential API calls.
-- **Similarity threshold (`0.7`) is a starting point**, not a tuned value — worth adjusting based on real score distributions from your own data.
-- **Naming convention is a placeholder** — swap `[Product Name] [Descriptor] [Key Specs]` in the system prompt for your actual naming standard if you have one.
+Opens a local Gradio interface. Upload a CSV with a `material_description` column; download `review_results.csv` when processing finishes.
