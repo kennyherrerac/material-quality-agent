@@ -1,0 +1,8 @@
+material_id,original_description,issues,potential_duplicates,clean_version
+200001,Lens Mount Aluminum 50mm Anodised Black,abbreviation: The term 'Aluminium' should be standardized as 'Aluminum'.; duplicate: The description matches an existing material exactly.,100001 (0.94); 100009 (1.00),Lens Mount Aluminum 50mm Anodized Black
+200002,Objectiv Lense Housing Ti Grade 6,typo: Misspelling of 'Objective' as 'Objectiv'; abbreviation: Inconsistent abbreviation for Titanium 'Ti' vs 'Titanium',100004 (0.96),Objective Lens Housing Titanium Grade 6
+200003,Bracket Mtg SS304 L-Shp 80x40mm,abbreviation: SS304 should be spelled out as Stainless Steel 304; duplicate: Similar item found with high similarity score,100005 (0.95),Bracket Mount Stainless Steel 304 L-Shape 80x40mm
+200004,Screw M4x10 DIN912 Stanless Steel,typo: Misspelling 'Stanless' should be 'Stainless'; abbreviation: Inconsistent use of 'DIN912' should be 'DIN 912' with a space,100003 (0.96),Screw M4x10 DIN 912 Stainless Steel
+200005,Cabel Assembly USB C to USB A 1.5 Meter,"typo: Typo in 'Cabel', should be 'Cable'; duplicate: Potential duplicate found in material ID 100020",100020 (1.00),Cable Assembly USB C to USB A 1.5 Meter
+200006,Sensor Pressure 0-10bar Analog Out,abbreviation: Inconsistent usage of 'bar' for pressure; consider standardizing to 'bar'.,,Pressure Sensor Analog Output 0-10 bar
+200007,Gasket Rubber Silcone 30x30x2mm,"typo: Misspelling of 'Silcone', should be 'Silicone'; duplicate: Description is very similar to an existing entry",100007 (0.97),Gasket Silicone Rubber 30x30x2mm
